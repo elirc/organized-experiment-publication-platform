@@ -1,5 +1,7 @@
 ﻿# Codebase Map
 
+> Snapshot note: this repo is an organized snapshot of `elirc/e4` from before its newsletter fix. Its docs and code match that repo's pre-refinement state, with three exceptions. Here, `queueNewsletter`'s dev branch still accepts `queued` (`src/server/newsletters/service.ts:129`). The `tests/runtime-newsletter-state.test.mjs` suite and its loader are absent. So is the `astraupskill/` course. The canonical onboarding refinements were ported, and every hunk that described the fix or those missing files was rewritten to match this code.
+
 ## What Kind of Application This Is
 This repo is a modern full-stack web application for running a small publication platform.
 
@@ -147,7 +149,7 @@ Owns reusable UI pieces.
 Owns schema, migration SQL, and seed logic.
 
 ### `tests`
-Owns fast domain-focused tests.
+Owns one suite: `tests/domain-rules.test.ts`, with 7 Vitest tests over pure helpers. It is run by `npm test` (`vitest run`, which needs `npm install`). `vitest.config.ts` includes only `tests/**/*.test.ts`. Nothing here exercises a service function or a dev-mode branch.
 
 ## How Data Flows Through the App
 
@@ -188,9 +190,10 @@ queue a newsletter from admin
 Observed from code:
 1. Admin page submits `queueNewsletterAction`.
 2. The action calls `queueNewsletter` in `src/server/newsletters/service.ts`.
-3. That service creates or upserts recipient/delivery rows.
-4. It uses `src/server/queues.ts` to enqueue jobs with dedupe keys.
-5. `src/worker/index.ts` consumes the queue and marks deliveries as sent.
+3. The two branches guard state differently. The database branch refuses anything but `draft` (`src/server/newsletters/service.ts:166`). The dev branch also accepts `queued` (`:129`), so an already-queued newsletter can be queued again. That includes the seeded demo newsletter, which starts as `queued`.
+4. Database mode: inside one Prisma transaction, set `queued`, upsert recipient and delivery rows for subscribers with `unsubscribedAt: null`, and enqueue a job per subscriber. Dev mode: set `queued` and counts on the in-memory object, then enqueue a job for every dev subscriber (unsubscribed ones included).
+5. `src/server/queues.ts` adds BullMQ jobs with `jobId` = dedupe key, or silently does nothing when `REDIS_URL` is unset.
+6. `src/worker/index.ts` consumes the queue and marks deliveries as sent. Nothing marks the newsletter itself as sent.
 
 ### Auth flow
 Example:
@@ -215,6 +218,7 @@ Why this matters:
 Observed from code:
 - Public post page checks `canAccessPost`.
 - Public post API route also checks `canAccessPost`.
+- `canAccessPost` checks visibility, not status. Status filtering lives in `getPostBySlug`, and only its database branch applies it.
 
 Why this matters:
 - UI-only gating would be a security bug.
@@ -242,7 +246,8 @@ Why this matters:
 - Be careful when changing session payload shape. `issueSessionToken` and `getSessionUser` must stay aligned.
 - Be careful when changing publish states. State transitions, revision creation, and UI affordances need to agree.
 - Be careful when changing newsletter delivery behavior. Queue dedupe and delivery status updates are easy places to create double-send bugs.
-- Be careful with the demo fallback. It is convenient, but it can hide missing production behavior if you only test locally without a database.
+- Be careful with the demo fallback. It is convenient, but it can hide missing production behavior if you only test locally without a database. Known drift today: dev `getPostBySlug` returns drafts, dev newsletter queueing ignores unsubscribes, and dev saves reset `publishedAt`.
+- Do not assume the `Session` table protects anything. Sessions are stateless signed tokens; the table is written but never read.
 
 ## Big Picture Risks / Complexity Hotspots
 

@@ -154,7 +154,7 @@ Checkpoint:
 Suggested tracing exercises:
 - Trace one permission check from session creation to a protected page or API route.
 - Trace one webhook event from HTTP entry to subscription update.
-- Read the tests and explain which important rules are still not covered.
+- Read the tests and explain which important rules are still not covered. For example, compare the two `status` guards in `queueNewsletter` (`src/server/newsletters/service.ts:129` and `:166`) and write down the dev-mode test that would have caught the difference.
 
 ## Good "Second Pass" Files
 Once the main flow makes sense, revisit:
